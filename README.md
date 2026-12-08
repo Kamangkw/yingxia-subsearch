@@ -43,3 +43,17 @@ npx wrangler deploy
 - 免責：字幕由 SubDL 提供，各自有版權，只供個人觀賞使用。
 - 每日額度：SubDL 免費 key 2,000 次查詢／日、50 次下載／日。
 - SubHD 不能加入：它沒有 CORS，且下載要微信公眾號驗證 + Cloudflare Turnstile，無法自動化。
+
+## 純靜態版（不需要 Worker，iPhone 直接開）
+
+`docs/index.html` 是一個單頁網頁，直接用 SubDL 的公開 API（CORS 已開放），
+不需要部署 Worker：
+
+- 開網頁 → 展開「設定 API Key」貼上 key（只存在手機的 localStorage）
+- 打片名 → 搜尋 → 複製連結 → 貼入映匣
+
+部署到 GitHub Pages：repo → Settings → Pages → Source 選 `main` / `/docs`。
+網址會是 `https://kamangkw.github.io/yingxia-subsearch/`。
+
+**注意**：這個版本的「複製連結」會包含你的 API key（因為 SubDL 的下載必須帶 key）。
+連結只貼給自己的映匣，不要公開分享。

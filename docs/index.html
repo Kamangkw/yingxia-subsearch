@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0f14">
+<title>中文字幕快搜</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; padding: max(16px, env(safe-area-inset-top)) 14px max(40px, env(safe-area-inset-bottom));
+         font: 16px/1.45 -apple-system, system-ui, "PingFang HK", "PingFang TC", sans-serif;
+         background: #0b0f14; color: #e8eef5; }
+  h1 { font-size: 19px; margin: 4px 0 14px; font-weight: 650; }
+  .bar { display: flex; gap: 8px; position: sticky; top: 0; padding: 8px 0 12px; background: #0b0f14; z-index: 2; }
+  input, select, button { font: inherit; border-radius: 10px; border: 1px solid #24313f; background: #131b24;
+                          color: inherit; padding: 12px; -webkit-appearance: none; appearance: none; }
+  input { flex: 1; min-width: 0; font-size: 17px; } /* 16px+ 避免 iOS 自動放大 */
+  button { background: #1f6feb; border-color: #1f6feb; font-weight: 600; min-width: 72px; }
+  button:disabled { opacity: .5; }
+  .row { display: flex; gap: 8px; margin-bottom: 12px; }
+  .row select { flex: 1; }
+  .card { border: 1px solid #1e2836; background: #111923; border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .t { font-weight: 600; word-break: break-word; }
+  .m { color: #8fa3b8; font-size: 13px; margin-top: 6px; }
+  .tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #1b2735; color: #9fb4c9; margin-right: 6px; }
+  .zh { background: #14361f; color: #7ee2a8; }
+  .acts { display: flex; gap: 8px; margin-top: 12px; }
+  .acts a, .acts button { flex: 1; text-align: center; text-decoration: none; padding: 11px; border-radius: 9px;
+                          font-size: 15px; border: 1px solid #24313f; background: #131b24; color: #cfe0f0; }
+  .acts .copy { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 600; }
+  .hint { color: #7d90a5; font-size: 13px; margin: 18px 0 0; }
+  .err { color: #ff9b9b; }
+  .empty { color: #8fa3b8; }
+  details { margin-top: 14px; color: #8fa3b8; font-size: 14px; }
+  summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>中文字幕快搜</h1>
+
+<form class="bar" id="f">
+  <input id="q" placeholder="片名（中／英）" autocomplete="off" autocapitalize="off" autocorrect="off"
+         spellcheck="false" enterkeyhint="search">
+  <button id="go">搜尋</button>
+</form>
+
+<div class="row">
+  <select id="type"><option value="movie">電影</option><option value="tv">劇集</option></select>
+  <select id="lang">
+    <option value="ZH">中文</option>
+    <option value="ZH,EN">中文＋英文</option>
+    <option value="EN">英文</option>
+  </select>
+  <input id="se" placeholder="S" inputmode="numeric" style="width:58px;flex:none" hidden>
+  <input id="ep" placeholder="E" inputmode="numeric" style="width:58px;flex:none" hidden>
+</div>
+
+<div id="out"></div>
+
+<p class="hint">複製連結後，在映匣播放器 → 字幕 → Add Subtitles from Address 貼上。</p>
+
+<details>
+  <summary>設定 API Key（第一次用要填）</summary>
+  <p>在 <a href="https://subdl.com" style="color:#6ea8fe">subdl.com</a> 註冊後，到個人資料頁複製 API Key，
+     貼在下面。只存在這部手機的瀏覽器，不會上傳。</p>
+  <div class="row">
+    <input id="key" placeholder="SubDL API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="save" type="button" style="min-width:64px">儲存</button>
+  </div>
+  <p id="keystate" class="hint" style="margin-top:0"></p>
+</details>
+
+<script>
+const API = 'https://api.subdl.com/api/v1/subtitles';
+const DL = 'https://dl.subdl.com';
+const KEY_STORE = 'subdl.key';
+
+const $ = (id) => document.getElementById(id);
+const out = $('out');
+const typeSel = $('type');
+
+typeSel.onchange = () => {
+  const tv = typeSel.value === 'tv';
+  $('se').hidden = !tv;
+  $('ep').hidden = !tv;
+};
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function storedKey() {
+  try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; }
+}
+
+function showKeyState() {
+  const k = storedKey();
+  $('key').value = k;
+  $('keystate').textContent = k ? '已儲存 API Key（' + k.slice(0, 12) + '…）' : '未設定 API Key';
+}
+
+$('save').onclick = () => {
+  const v = $('key').value.trim();
+  try { v ? localStorage.setItem(KEY_STORE, v) : localStorage.removeItem(KEY_STORE); } catch {}
+  showKeyState();
+  out.innerHTML = '<div class="card empty">' + (v ? '已儲存，可以搜尋了。' : '已清除 API Key。') + '</div>';
+};
+
+/** SubDL 只收 ISO 639-1 兩字母。 */
+function apiLanguage(tag) {
+  const s = String(tag || '').toLowerCase();
+  if (s.startsWith('zh')) return 'ZH';
+  if (s.startsWith('en')) return 'EN';
+  if (s.startsWith('ja')) return 'JA';
+  if (s.startsWith('ko')) return 'KO';
+  return s.split('-')[0].toUpperCase();
+}
+
+function bcp47(code, lang, release) {
+  const c = String(code || '').toUpperCase();
+  const tail = (lang || '') + ' ' + (release || '');
+  if (c === 'ZH') return /cht|繁|traditional|\btc\b|big5/i.test(tail) ? 'zh-Hant' : 'zh-Hans';
+  if (c === 'EN') return 'en';
+  if (c === 'JA') return 'ja';
+  if (c === 'KO') return 'ko';
+  return c ? c.toLowerCase() : '';
+}
+
+function decodeEntities(s) {
+  return String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function ask(key, params) {
+  const pairs = new URLSearchParams({ api_key: key, ...params });
+  const r = await fetch(API + '?' + pairs);
+  if (!r.ok) {
+    if (r.status === 403 || r.status === 401) throw new Error('API Key 無效，請重新輸入');
+    if (r.status === 429) throw new Error('SubDL 限流，請等一分鐘再試');
+    throw new Error('SubDL 回應 ' + r.status);
+  }
+  const data = await r.json();
+  if (!data || data.status === false) return [];
+  return Array.isArray(data.subtitles) ? data.subtitles : [];
+}
+
+$('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  if (!q) return;
+
+  const key = storedKey();
+  if (!key) {
+    out.innerHTML = '<div class="card err">請先展開下面的「設定 API Key」，貼上 SubDL 的 API Key。</div>';
+    document.querySelector('details').open = true;
+    return;
+  }
+
+  out.innerHTML = '<div class="card empty">搜尋中…</div>';
+  $('go').disabled = true;
+
+  try {
+    const type = typeSel.value === 'tv' ? 'tv' : 'movie';
+    const langs = $('lang').value.split(',').map(apiLanguage).filter(Boolean).slice(0, 2);
+    const season = $('se').value, episode = $('ep').value;
+
+    const seen = new Set();
+    const results = [];
+    for (const language of langs) {
+      const base = { type, languages: language };
+      if (type === 'tv' && season && episode) { base.season_number = season; base.episode_number = episode; }
+      let list = await ask(key, { ...base, film_name: q });
+      if (!list.length) list = await ask(key, { ...base, file_name: q });
+      for (const item of list) {
+        const raw = String(item.url || '');
+        if (!raw) continue;
+        const path = raw.split('?')[0];
+        if (!/^\/subtitle\/[\w-]+(?:\.zip)?$/.test(path)) continue;
+        if (seen.has(path)) continue;
+        seen.add(path);
+        const release = decodeEntities(item.release_name || item.name || 'SubDL');
+        results.push({
+          url: DL + path + '?api_key=' + encodeURIComponent(key),
+          title: release,
+          language: bcp47(item.language, item.lang, release),
+          season: Number(item.season) > 0 ? Number(item.season) : null,
+          episode: Number(item.episode) > 0 ? Number(item.episode) : null,
+          hi: item.hi === true,
+          author: item.author || '',
+        });
+        if (results.length >= 40) break;
+      }
+      if (results.length >= 40) break;
+    }
+
+    const rank = (c) => (c.language === 'zh-Hans' || c.language === 'zh-Hant' ? 0 : c.language === 'en' ? 1 : 2);
+    results.sort((a, b) => rank(a) - rank(b));
+
+    if (!results.length) {
+      out.innerHTML = '<div class="card empty">沒有結果。試英文片名，或把語言改成「中文＋英文」。</div>';
+      return;
+    }
+
+    out.innerHTML = results.map((c) => {
+      const zh = c.language === 'zh-Hans' || c.language === 'zh-Hant';
+      const tags = [
+        '<span class="tag' + (zh ? ' zh' : '') + '">' + (zh ? '中文' : esc(c.language || '未知')) + '</span>',
+        c.season ? '<span class="tag">S' + c.season + (c.episode ? 'E' + c.episode : '') + '</span>' : '',
+        c.hi ? '<span class="tag">HI</span>' : '',
+      ].join('');
+      return '<div class="card"><div class="t">' + esc(c.title) + '</div><div class="m">' + tags +
+        (c.author ? ' · ' + esc(c.author) : '') + '</div><div class="acts">' +
+        '<button class="copy" data-link="' + esc(c.url) + '">複製連結</button>' +
+        '<a href="' + esc(c.url) + '">下載</a></div></div>';
+    }).join('');
+  } catch (err) {
+    out.innerHTML = '<div class="card err">' + esc(err.message || '搜尋失敗') + '</div>';
+  } finally {
+    $('go').disabled = false;
+  }
+};
+
+out.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.copy');
+  if (!btn) return;
+  const link = btn.dataset.link;
+  try {
+    await navigator.clipboard.writeText(link);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = link;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, link.length); // iOS 需要
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+  const was = btn.textContent;
+  btn.textContent = '已複製 ✓';
+  setTimeout(() => { btn.textContent = was; }, 1400);
+});
+
+showKeyState();
+</script>
+</body>
+</html>
