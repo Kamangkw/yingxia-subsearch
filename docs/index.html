@@ -73,6 +73,7 @@
   <p id="keystate" class="hint" style="margin-top:0"></p>
 </details>
 
+<script src="t2s.js?v=1"></script>
 <script>
 const API = 'https://api.subdl.com/api/v1/subtitles';
 const DL = 'https://dl.subdl.com';
@@ -167,33 +168,42 @@ $('f').onsubmit = async (e) => {
     const langs = $('lang').value.split(',').map(apiLanguage).filter(Boolean).slice(0, 2);
     const season = $('se').value, episode = $('ep').value;
 
+    // SubDL 的片名索引只有簡體：先照原文搜，沒有結果才換成簡體再搜一次。
+    const simple = typeof toSimplified === 'function' ? toSimplified(q) : q;
+    const variants = simple && simple !== q ? [q, simple] : [q];
+    let usedVariant = q;
+
     const seen = new Set();
     const results = [];
-    for (const language of langs) {
-      const base = { type, languages: language };
-      if (type === 'tv' && season && episode) { base.season_number = season; base.episode_number = episode; }
-      let list = await ask(key, { ...base, film_name: q });
-      if (!list.length) list = await ask(key, { ...base, file_name: q });
-      for (const item of list) {
-        const raw = String(item.url || '');
-        if (!raw) continue;
-        const path = raw.split('?')[0];
-        if (!/^\/subtitle\/[\w-]+(?:\.zip)?$/.test(path)) continue;
-        if (seen.has(path)) continue;
-        seen.add(path);
-        const release = decodeEntities(item.release_name || item.name || 'SubDL');
-        results.push({
-          url: DL + path + '?api_key=' + encodeURIComponent(key),
-          title: release,
-          language: bcp47(item.language, item.lang, release),
-          season: Number(item.season) > 0 ? Number(item.season) : null,
-          episode: Number(item.episode) > 0 ? Number(item.episode) : null,
-          hi: item.hi === true,
-          author: item.author || '',
-        });
+    for (const variant of variants) {
+      usedVariant = variant;
+      for (const language of langs) {
+        const base = { type, languages: language };
+        if (type === 'tv' && season && episode) { base.season_number = season; base.episode_number = episode; }
+        let list = await ask(key, { ...base, film_name: variant });
+        if (!list.length) list = await ask(key, { ...base, file_name: variant });
+        for (const item of list) {
+          const raw = String(item.url || '');
+          if (!raw) continue;
+          const path = raw.split('?')[0];
+          if (!/^\/subtitle\/[\w-]+(?:\.zip)?$/.test(path)) continue;
+          if (seen.has(path)) continue;
+          seen.add(path);
+          const release = decodeEntities(item.release_name || item.name || 'SubDL');
+          results.push({
+            url: DL + path + '?api_key=' + encodeURIComponent(key),
+            title: release,
+            language: bcp47(item.language, item.lang, release),
+            season: Number(item.season) > 0 ? Number(item.season) : null,
+            episode: Number(item.episode) > 0 ? Number(item.episode) : null,
+            hi: item.hi === true,
+            author: item.author || '',
+          });
+          if (results.length >= 40) break;
+        }
         if (results.length >= 40) break;
       }
-      if (results.length >= 40) break;
+      if (results.length) break;
     }
 
     const rank = (c) => (c.language === 'zh-Hans' || c.language === 'zh-Hant' ? 0 : c.language === 'en' ? 1 : 2);
@@ -204,7 +214,11 @@ $('f').onsubmit = async (e) => {
       return;
     }
 
-    out.innerHTML = results.map((c) => {
+    const usedNote = usedVariant !== q
+      ? '<p class="hint" style="margin:0 0 10px">已用簡體「' + esc(usedVariant) + '」搜尋（SubDL 的片名索引只有簡體）。</p>'
+      : '';
+
+    out.innerHTML = usedNote + results.map((c) => {
       const zh = c.language === 'zh-Hans' || c.language === 'zh-Hant';
       const tags = [
         '<span class="tag' + (zh ? ' zh' : '') + '">' + (zh ? '中文' : esc(c.language || '未知')) + '</span>',
