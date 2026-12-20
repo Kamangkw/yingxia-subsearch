@@ -50,8 +50,8 @@
 <div class="row">
   <select id="type"><option value="movie">電影</option><option value="tv">劇集</option></select>
   <select id="lang">
-    <option value="ZH">中文</option>
-    <option value="ZH,EN">中文＋英文</option>
+    <option value="ZH-HANS,ZH-HANT">中文</option>
+    <option value="ZH-HANS,ZH-HANT,EN">中文＋英文</option>
     <option value="EN">英文</option>
   </select>
   <input id="se" placeholder="S" inputmode="numeric" style="width:58px;flex:none" hidden>
@@ -110,10 +110,11 @@ $('save').onclick = () => {
   out.innerHTML = '<div class="card empty">' + (v ? '已儲存，可以搜尋了。' : '已清除 API Key。') + '</div>';
 };
 
-/** SubDL 只收 ISO 639-1 兩字母。 */
+/** SubDL 中文已分 ZH-HANS／ZH-HANT，舊 ZH 代碼搜唔到。 */
 function apiLanguage(tag) {
   const s = String(tag || '').toLowerCase();
-  if (s.startsWith('zh')) return 'ZH';
+  if (s.startsWith('zh-hant')) return 'ZH-HANT';
+  if (s.startsWith('zh')) return 'ZH-HANS';
   if (s.startsWith('en')) return 'EN';
   if (s.startsWith('ja')) return 'JA';
   if (s.startsWith('ko')) return 'KO';
@@ -123,6 +124,8 @@ function apiLanguage(tag) {
 function bcp47(code, lang, release) {
   const c = String(code || '').toUpperCase();
   const tail = (lang || '') + ' ' + (release || '');
+  if (c === 'ZH-HANT') return 'zh-Hant';
+  if (c === 'ZH-HANS') return 'zh-Hans';
   if (c === 'ZH') return /cht|繁|traditional|\btc\b|big5/i.test(tail) ? 'zh-Hant' : 'zh-Hans';
   if (c === 'EN') return 'en';
   if (c === 'JA') return 'ja';
@@ -165,7 +168,7 @@ $('f').onsubmit = async (e) => {
 
   try {
     const type = typeSel.value === 'tv' ? 'tv' : 'movie';
-    const langs = $('lang').value.split(',').map(apiLanguage).filter(Boolean).slice(0, 2);
+    const langs = $('lang').value.split(',').map(apiLanguage).filter(Boolean).slice(0, 3);
     const season = $('se').value, episode = $('ep').value;
 
     // SubDL 的片名索引只有簡體：先照原文搜，沒有結果才換成簡體再搜一次。
