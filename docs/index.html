@@ -201,13 +201,11 @@ function resolveMeta(ctx) {
   return ctx.metaPromise;
 }
 async function titleVariants(ctx) {
-  const names = [...ctx.variants];
+  const names = [];
   const meta = await resolveMeta(ctx).catch(() => null);
   const year = meta && (meta.year || meta.releaseInfo);
-  if (meta && year) {
-    names.push(meta.name + ' ' + year);
-    for (const v of ctx.variants) names.push(v + ' ' + year);
-  }
+  if (meta && year) names.push(meta.name + ' ' + year);
+  names.push(...ctx.variants);
   return [...new Set(names)];
 }
 
@@ -245,8 +243,10 @@ async function searchXunlei(ctx) {
     ctx.type === 'tv' && ctx.season && ctx.episode
       ? v + ' S' + pad(ctx.season) + 'E' + pad(ctx.episode) : v);
   const seen = new Set(), items = [];
-  for (const name of names) {
-    const data = await getJson(proxy + '/xunlei?name=' + encodeURIComponent(name));
+  const responses = await Promise.all(names.map((name) =>
+    getJson(proxy + '/xunlei?name=' + encodeURIComponent(name)).catch(() => null)));
+  for (const data of responses) {
+    if (!data) continue;
     for (const item of (data.data || [])) {
       if (!item.url || seen.has(item.url)) continue;
       const langs = (item.languages || []).join(' ');
@@ -271,7 +271,7 @@ async function searchXunlei(ctx) {
 /* ---------- 射手網 assrt（經中轉，要 Token） ---------- */
 async function searchAssrt(ctx) {
   const proxy = proxyBase(), token = stored('assrt');
-  if (!proxy || !token) return { source: '射手網', items: [], note: '未設定中轉或 Token，跳過' };
+  if (!proxy || !token) return { source: '射手網', items: [], note: '未設定 Token，跳過' };
   if (!ctx.wantZh) return { source: '射手網', items: [], note: '射手網只有中文，跳過' };
   let subs = [];
   for (const variant of await titleVariants(ctx)) {
