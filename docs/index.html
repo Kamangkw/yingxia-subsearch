@@ -98,7 +98,7 @@ function esc(s) {
 }
 function stored(name) { try { return localStorage.getItem(STORE[name]) || ''; } catch { return ''; } }
 function proxyBase() {
-  let v = stored('proxy').trim().replace(/\/+$/, '');
+  let v = (stored('proxy').trim() || 'https://delicate-disk-90a5.ngkuokwai.workers.dev').replace(/\/+$/, '');
   if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
   return v;
 }
