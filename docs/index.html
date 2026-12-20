@@ -124,7 +124,7 @@ function apiLanguage(tag) {
 function bcp47(code, lang, release) {
   const c = String(code || '').toUpperCase();
   const tail = (lang || '') + ' ' + (release || '');
-  if (c === 'ZH-HANT') return 'zh-Hant';
+  if (c === 'ZH-HANT' || c === 'ZH_BG') return 'zh-Hant';
   if (c === 'ZH-HANS') return 'zh-Hans';
   if (c === 'ZH') return /cht|繁|traditional|\btc\b|big5/i.test(tail) ? 'zh-Hant' : 'zh-Hans';
   if (c === 'EN') return 'en';
