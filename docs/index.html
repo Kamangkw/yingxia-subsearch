@@ -181,16 +181,40 @@ async function searchSubDL(ctx) {
   return { source: 'SubDL', items: items.slice(0, 20) };
 }
 
+
+/* ---------- 共用：用 Cinemeta 對應影片，攞年份幫迅雷搜尋 ---------- */
+function resolveMeta(ctx) {
+  if (!ctx.metaPromise) {
+    ctx.metaPromise = (async () => {
+      const kind = ctx.type === 'tv' ? 'series' : 'movie';
+      for (const variant of ctx.variants) {
+        try {
+          const data = await getJson('https://v3-cinemeta.strem.io/catalog/' + kind +
+            '/top/search=' + encodeURIComponent(variant) + '.json');
+          const meta = (data.metas || []).find((m) => /^tt\d+$/.test(m.id || ''));
+          if (meta) return meta;
+        } catch {}
+      }
+      return null;
+    })();
+  }
+  return ctx.metaPromise;
+}
+async function titleVariants(ctx) {
+  const names = [...ctx.variants];
+  const meta = await resolveMeta(ctx).catch(() => null);
+  const year = meta && (meta.year || meta.releaseInfo);
+  if (meta && year) {
+    names.push(meta.name + ' ' + year);
+    for (const v of ctx.variants) names.push(v + ' ' + year);
+  }
+  return [...new Set(names)];
+}
+
 /* ---------- OpenSubtitles（免 Key，經 Stremio addon） ---------- */
 async function searchOpenSubtitles(ctx) {
   const kind = ctx.type === 'tv' ? 'series' : 'movie';
-  let meta = null;
-  for (const variant of ctx.variants) {
-    const data = await getJson('https://v3-cinemeta.strem.io/catalog/' + kind +
-      '/top/search=' + encodeURIComponent(variant) + '.json');
-    meta = (data.metas || []).find((m) => /^tt\d+$/.test(m.id || ''));
-    if (meta) break;
-  }
+  const meta = await resolveMeta(ctx);
   if (!meta) return { source: 'OpenSubtitles', items: [], note: '搵唔到對應影片，試英文片名' };
   let id = meta.id;
   if (ctx.type === 'tv') {
@@ -216,7 +240,8 @@ async function searchOpenSubtitles(ctx) {
 async function searchXunlei(ctx) {
   const proxy = proxyBase();
   if (!proxy) return { source: '迅雷', items: [], note: '未設定中轉網址，跳過' };
-  const names = ctx.variants.map((v) =>
+  const titles = await titleVariants(ctx);
+  const names = titles.map((v) =>
     ctx.type === 'tv' && ctx.season && ctx.episode
       ? v + ' S' + pad(ctx.season) + 'E' + pad(ctx.episode) : v);
   const seen = new Set(), items = [];
@@ -249,7 +274,7 @@ async function searchAssrt(ctx) {
   if (!proxy || !token) return { source: '射手網', items: [], note: '未設定中轉或 Token，跳過' };
   if (!ctx.wantZh) return { source: '射手網', items: [], note: '射手網只有中文，跳過' };
   let subs = [];
-  for (const variant of ctx.variants) {
+  for (const variant of await titleVariants(ctx)) {
     const q = ctx.type === 'tv' && ctx.season && ctx.episode
       ? variant + ' S' + pad(ctx.season) + 'E' + pad(ctx.episode) : variant;
     const data = await getJson(proxy + '/assrt/search?' +
