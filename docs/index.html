@@ -36,6 +36,9 @@
   .empty { color: #8fa3b8; }
   details { margin-top: 14px; color: #8fa3b8; font-size: 14px; }
   summary { cursor: pointer; }
+  .src { font-size: 15px; font-weight: 650; margin: 18px 0 8px; }
+  .src:first-child { margin-top: 4px; }
+  .note { color: #7d90a5; font-size: 13px; margin: 0 0 10px; }
 </style>
 </head>
 <body>
@@ -63,11 +66,15 @@
 <p class="hint">複製連結後，在映匣播放器 → 字幕 → Add Subtitles from Address 貼上。</p>
 
 <details>
-  <summary>設定 API Key（第一次用要填）</summary>
-  <p>在 <a href="https://subdl.com" style="color:#6ea8fe">subdl.com</a> 註冊後，到個人資料頁複製 API Key，
-     貼在下面。只存在這部手機的瀏覽器，不會上傳。</p>
+  <summary>設定（第一次用要填）</summary>
+  <p>SubDL Key：在 <a href="https://subdl.com" style="color:#6ea8fe">subdl.com</a> 註冊後到個人資料頁複製。
+     射手網 Token（可選）：在 assrt.net 註冊後到用戶面板複製。
+     中轉網址：Cloudflare Worker 部署後嘅網址，迅雷同射手網靠佢先連到。
+     全部只存在這部手機的瀏覽器，不會上傳。</p>
+  <div class="row"><input id="key" placeholder="SubDL API Key" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+  <div class="row"><input id="assrt" placeholder="射手網 Token（可選）" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
   <div class="row">
-    <input id="key" placeholder="SubDL API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <input id="proxy" placeholder="中轉網址 https://…workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button id="save" type="button" style="min-width:64px">儲存</button>
   </div>
   <p id="keystate" class="hint" style="margin-top:0"></p>
@@ -75,13 +82,10 @@
 
 <script src="t2s.js?v=1"></script>
 <script>
-const API = 'https://api.subdl.com/api/v1/subtitles';
-const DL = 'https://dl.subdl.com';
-const KEY_STORE = 'subdl.key';
-
 const $ = (id) => document.getElementById(id);
 const out = $('out');
 const typeSel = $('type');
+const STORE = { key: 'subdl.key', assrt: 'assrt.token', proxy: 'subsearch.proxy' };
 
 typeSel.onchange = () => {
   const tv = typeSel.value === 'tv';
@@ -92,147 +96,217 @@ typeSel.onchange = () => {
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-
-function storedKey() {
-  try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; }
+function stored(name) { try { return localStorage.getItem(STORE[name]) || ''; } catch { return ''; } }
+function proxyBase() {
+  let v = stored('proxy').trim().replace(/\/+$/, '');
+  if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
+  return v;
 }
-
-function showKeyState() {
-  const k = storedKey();
-  $('key').value = k;
-  $('keystate').textContent = k ? '已儲存 API Key（' + k.slice(0, 12) + '…）' : '未設定 API Key';
+function showState() {
+  $('key').value = stored('key');
+  $('assrt').value = stored('assrt');
+  $('proxy').value = stored('proxy');
+  const bits = [];
+  bits.push(stored('key') ? 'SubDL 已設定' : 'SubDL 未設定');
+  bits.push(proxyBase() ? '迅雷中轉已設定' : '迅雷中轉未設定');
+  bits.push(stored('assrt') ? '射手網已設定' : '射手網未設定');
+  $('keystate').textContent = bits.join(' · ');
 }
-
 $('save').onclick = () => {
-  const v = $('key').value.trim();
-  try { v ? localStorage.setItem(KEY_STORE, v) : localStorage.removeItem(KEY_STORE); } catch {}
-  showKeyState();
-  out.innerHTML = '<div class="card empty">' + (v ? '已儲存，可以搜尋了。' : '已清除 API Key。') + '</div>';
+  try {
+    for (const name of Object.keys(STORE)) {
+      const v = $(name).value.trim();
+      v ? localStorage.setItem(STORE[name], v) : localStorage.removeItem(STORE[name]);
+    }
+  } catch {}
+  showState();
+  out.innerHTML = '<div class="card empty">已儲存，可以搜尋了。</div>';
 };
-
-/** SubDL 中文已分 ZH-HANS／ZH-HANT，舊 ZH 代碼搜唔到。 */
-function apiLanguage(tag) {
-  const s = String(tag || '').toLowerCase();
-  if (s.startsWith('zh-hant')) return 'ZH-HANT';
-  if (s.startsWith('zh')) return 'ZH-HANS';
-  if (s.startsWith('en')) return 'EN';
-  if (s.startsWith('ja')) return 'JA';
-  if (s.startsWith('ko')) return 'KO';
-  return s.split('-')[0].toUpperCase();
-}
-
-function bcp47(code, lang, release) {
-  const c = String(code || '').toUpperCase();
-  const tail = (lang || '') + ' ' + (release || '');
-  if (c === 'ZH-HANT' || c === 'ZH_BG') return 'zh-Hant';
-  if (c === 'ZH-HANS') return 'zh-Hans';
-  if (c === 'ZH') return /cht|繁|traditional|\btc\b|big5/i.test(tail) ? 'zh-Hant' : 'zh-Hans';
-  if (c === 'EN') return 'en';
-  if (c === 'JA') return 'ja';
-  if (c === 'KO') return 'ko';
-  return c ? c.toLowerCase() : '';
-}
 
 function decodeEntities(s) {
   return String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 }
+async function getJson(url) {
+  const r = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('回應 ' + r.status);
+  return r.json();
+}
+const pad = (n) => String(n).padStart(2, '0');
 
-async function ask(key, params) {
-  const pairs = new URLSearchParams({ api_key: key, ...params });
-  const r = await fetch(API + '?' + pairs);
-  if (!r.ok) {
-    if (r.status === 403 || r.status === 401) throw new Error('API Key 無效，請重新輸入');
-    if (r.status === 429) throw new Error('SubDL 限流，請等一分鐘再試');
-    throw new Error('SubDL 回應 ' + r.status);
+/* ---------- SubDL ---------- */
+async function searchSubDL(ctx) {
+  const key = stored('key');
+  if (!key) return { source: 'SubDL', items: [], note: '未設定 Key，跳過' };
+  const langs = [];
+  if (ctx.wantZh) langs.push('ZH-HANS', 'ZH-HANT');
+  if (ctx.wantEn) langs.push('EN');
+  const seen = new Set(), items = [];
+  for (const variant of ctx.variants) {
+    for (const language of langs) {
+      const base = { api_key: key, type: ctx.type, languages: language };
+      if (ctx.type === 'tv' && ctx.season && ctx.episode) {
+        base.season_number = ctx.season; base.episode_number = ctx.episode;
+      }
+      let list = [];
+      for (const field of ['film_name', 'file_name']) {
+        const data = await getJson('https://api.subdl.com/api/v1/subtitles?' +
+          new URLSearchParams({ ...base, [field]: variant }));
+        list = data && data.status !== false && Array.isArray(data.subtitles) ? data.subtitles : [];
+        if (list.length) break;
+      }
+      for (const item of list) {
+        const path = String(item.url || '').split('?')[0];
+        if (!/^\/subtitle\/[\w-]+(?:\.zip)?$/.test(path) || seen.has(path)) continue;
+        seen.add(path);
+        const code = String(item.language || '').toUpperCase();
+        const zh = code.startsWith('ZH');
+        items.push({
+          url: 'https://dl.subdl.com' + path + '?api_key=' + encodeURIComponent(key),
+          title: decodeEntities(item.release_name || item.name || 'SubDL'),
+          lang: zh ? (code === 'ZH_BG' || code === 'ZH-HANT' ? '繁體' : '簡體') : '英文',
+          zh,
+        });
+      }
+    }
+    if (items.length) break;
   }
-  const data = await r.json();
-  if (!data || data.status === false) return [];
-  return Array.isArray(data.subtitles) ? data.subtitles : [];
+  return { source: 'SubDL', items: items.slice(0, 20) };
 }
 
+/* ---------- OpenSubtitles（免 Key，經 Stremio addon） ---------- */
+async function searchOpenSubtitles(ctx) {
+  const kind = ctx.type === 'tv' ? 'series' : 'movie';
+  let meta = null;
+  for (const variant of ctx.variants) {
+    const data = await getJson('https://v3-cinemeta.strem.io/catalog/' + kind +
+      '/top/search=' + encodeURIComponent(variant) + '.json');
+    meta = (data.metas || []).find((m) => /^tt\d+$/.test(m.id || ''));
+    if (meta) break;
+  }
+  if (!meta) return { source: 'OpenSubtitles', items: [], note: '搵唔到對應影片，試英文片名' };
+  let id = meta.id;
+  if (ctx.type === 'tv') {
+    if (!ctx.season || !ctx.episode) return { source: 'OpenSubtitles', items: [], note: '劇集要填季同集' };
+    id += ':' + ctx.season + ':' + ctx.episode;
+  }
+  const data = await getJson('https://opensubtitles-v3.strem.io/subtitles/' + kind + '/' +
+    encodeURIComponent(id) + '.json');
+  const items = (data.subtitles || []).filter((s) => {
+    if (ctx.wantZh && ['zho', 'zht', 'chi'].includes(s.lang)) return true;
+    if (ctx.wantEn && s.lang === 'eng') return true;
+    return false;
+  }).map((s) => ({
+    url: s.url,
+    title: meta.name + (meta.releaseInfo ? ' (' + meta.releaseInfo + ')' : ''),
+    lang: s.lang === 'zht' ? '繁體' : s.lang === 'eng' ? '英文' : '中文',
+    zh: s.lang !== 'eng',
+  }));
+  return { source: 'OpenSubtitles', items: items.slice(0, 20), note: '對應：' + meta.name };
+}
+
+/* ---------- 迅雷（經中轉） ---------- */
+async function searchXunlei(ctx) {
+  const proxy = proxyBase();
+  if (!proxy) return { source: '迅雷', items: [], note: '未設定中轉網址，跳過' };
+  const names = ctx.variants.map((v) =>
+    ctx.type === 'tv' && ctx.season && ctx.episode
+      ? v + ' S' + pad(ctx.season) + 'E' + pad(ctx.episode) : v);
+  const seen = new Set(), items = [];
+  for (const name of names) {
+    const data = await getJson(proxy + '/xunlei?name=' + encodeURIComponent(name));
+    for (const item of (data.data || [])) {
+      if (!item.url || seen.has(item.url)) continue;
+      const langs = (item.languages || []).join(' ');
+      const zh = /简|繁|双语|中文/.test(langs);
+      const en = /英文|English/i.test(langs);
+      if (zh && !ctx.wantZh && !en) continue;
+      if (!zh && !(en && ctx.wantEn)) continue;
+      seen.add(item.url);
+      items.push({
+        url: item.url,
+        title: decodeEntities(item.name || '迅雷字幕'),
+        lang: langs || '中文',
+        zh,
+      });
+      if (items.length >= 20) break;
+    }
+    if (items.length) break;
+  }
+  return { source: '迅雷', items };
+}
+
+/* ---------- 射手網 assrt（經中轉，要 Token） ---------- */
+async function searchAssrt(ctx) {
+  const proxy = proxyBase(), token = stored('assrt');
+  if (!proxy || !token) return { source: '射手網', items: [], note: '未設定中轉或 Token，跳過' };
+  if (!ctx.wantZh) return { source: '射手網', items: [], note: '射手網只有中文，跳過' };
+  let subs = [];
+  for (const variant of ctx.variants) {
+    const q = ctx.type === 'tv' && ctx.season && ctx.episode
+      ? variant + ' S' + pad(ctx.season) + 'E' + pad(ctx.episode) : variant;
+    const data = await getJson(proxy + '/assrt/search?' +
+      new URLSearchParams({ token, q, cnt: '15' }));
+    if (data.status && data.status !== 0) throw new Error(data.errmsg || '射手網錯誤');
+    subs = (data.sub && data.sub.subs) || [];
+    if (subs.length) break;
+  }
+  const items = [];
+  await Promise.all(subs.slice(0, 8).map(async (sub) => {
+    try {
+      const data = await getJson(proxy + '/assrt/detail?' +
+        new URLSearchParams({ token, id: String(sub.id) }));
+      const detail = data.sub && data.sub.subs && data.sub.subs[0];
+      if (!detail) return;
+      const desc = (detail.lang && detail.lang.desc) || (sub.lang && sub.lang.desc) || '中文';
+      const files = Array.isArray(detail.filelist) ? detail.filelist : [];
+      const usable = files.filter((f) => f.url && /\.(srt|ass|ssa)$/i.test(f.f || f.url));
+      const picks = usable.length ? usable.slice(0, 3)
+        : (detail.url ? [{ url: detail.url, f: detail.native_name || sub.native_name || '射手網字幕' }] : []);
+      for (const f of picks) {
+        items.push({ url: f.url, title: decodeEntities(f.f || sub.native_name || '射手網字幕'), lang: desc, zh: true });
+      }
+    } catch {}
+  }));
+  return { source: '射手網', items: items.slice(0, 20) };
+}
+
+/* ---------- 主流程 ---------- */
 $('f').onsubmit = async (e) => {
   e.preventDefault();
   const q = $('q').value.trim();
   if (!q) return;
-
-  const key = storedKey();
-  if (!key) {
-    out.innerHTML = '<div class="card err">請先展開下面的「設定 API Key」，貼上 SubDL 的 API Key。</div>';
-    document.querySelector('details').open = true;
-    return;
-  }
-
-  out.innerHTML = '<div class="card empty">搜尋中…</div>';
+  out.innerHTML = '<div class="card empty">多平台搜尋中…</div>';
   $('go').disabled = true;
-
   try {
-    const type = typeSel.value === 'tv' ? 'tv' : 'movie';
-    const langs = $('lang').value.split(',').map(apiLanguage).filter(Boolean).slice(0, 3);
-    const season = $('se').value, episode = $('ep').value;
-
-    // SubDL 的片名索引只有簡體：先照原文搜，沒有結果才換成簡體再搜一次。
+    const langValue = $('lang').value;
     const simple = typeof toSimplified === 'function' ? toSimplified(q) : q;
-    const variants = simple && simple !== q ? [q, simple] : [q];
-    let usedVariant = q;
-
-    const seen = new Set();
-    const results = [];
-    for (const variant of variants) {
-      usedVariant = variant;
-      for (const language of langs) {
-        const base = { type, languages: language };
-        if (type === 'tv' && season && episode) { base.season_number = season; base.episode_number = episode; }
-        let list = await ask(key, { ...base, film_name: variant });
-        if (!list.length) list = await ask(key, { ...base, file_name: variant });
-        for (const item of list) {
-          const raw = String(item.url || '');
-          if (!raw) continue;
-          const path = raw.split('?')[0];
-          if (!/^\/subtitle\/[\w-]+(?:\.zip)?$/.test(path)) continue;
-          if (seen.has(path)) continue;
-          seen.add(path);
-          const release = decodeEntities(item.release_name || item.name || 'SubDL');
-          results.push({
-            url: DL + path + '?api_key=' + encodeURIComponent(key),
-            title: release,
-            language: bcp47(item.language, item.lang, release),
-            season: Number(item.season) > 0 ? Number(item.season) : null,
-            episode: Number(item.episode) > 0 ? Number(item.episode) : null,
-            hi: item.hi === true,
-            author: item.author || '',
-          });
-          if (results.length >= 40) break;
-        }
-        if (results.length >= 40) break;
-      }
-      if (results.length) break;
-    }
-
-    const rank = (c) => (c.language === 'zh-Hans' || c.language === 'zh-Hant' ? 0 : c.language === 'en' ? 1 : 2);
-    results.sort((a, b) => rank(a) - rank(b));
-
-    if (!results.length) {
-      out.innerHTML = '<div class="card empty">沒有結果。試英文片名，或把語言改成「中文＋英文」。</div>';
-      return;
-    }
-
-    const usedNote = usedVariant !== q
-      ? '<p class="hint" style="margin:0 0 10px">已用簡體「' + esc(usedVariant) + '」搜尋（SubDL 的片名索引只有簡體）。</p>'
-      : '';
-
-    out.innerHTML = usedNote + results.map((c) => {
-      const zh = c.language === 'zh-Hans' || c.language === 'zh-Hant';
-      const tags = [
-        '<span class="tag' + (zh ? ' zh' : '') + '">' + (zh ? '中文' : esc(c.language || '未知')) + '</span>',
-        c.season ? '<span class="tag">S' + c.season + (c.episode ? 'E' + c.episode : '') + '</span>' : '',
-        c.hi ? '<span class="tag">HI</span>' : '',
-      ].join('');
-      return '<div class="card"><div class="t">' + esc(c.title) + '</div><div class="m">' + tags +
-        (c.author ? ' · ' + esc(c.author) : '') + '</div><div class="acts">' +
-        '<button class="copy" data-link="' + esc(c.url) + '">複製連結</button>' +
-        '<a href="' + esc(c.url) + '">下載</a></div></div>';
+    const ctx = {
+      q,
+      type: typeSel.value === 'tv' ? 'tv' : 'movie',
+      season: $('se').value, episode: $('ep').value,
+      wantZh: langValue.includes('ZH'),
+      wantEn: langValue.includes('EN'),
+      variants: simple && simple !== q ? [q, simple] : [q],
+    };
+    const settled = await Promise.allSettled([
+      searchSubDL(ctx), searchOpenSubtitles(ctx), searchXunlei(ctx), searchAssrt(ctx),
+    ]);
+    const names = ['SubDL', 'OpenSubtitles', '迅雷', '射手網'];
+    let total = 0;
+    const html = settled.map((r, i) => {
+      const res = r.status === 'fulfilled' ? r.value
+        : { source: names[i], items: [], note: '失敗：' + (r.reason.message || r.reason) };
+      total += res.items.length;
+      const cards = res.items.map((c) =>
+        '<div class="card"><div class="t">' + esc(c.title) + '</div><div class="m">' +
+        '<span class="tag' + (c.zh ? ' zh' : '') + '">' + esc(c.lang) + '</span></div>' +
+        '<div class="acts"><button class="copy" data-link="' + esc(c.url) + '">複製連結</button>' +
+        '<a href="' + esc(c.url) + '">下載</a></div></div>').join('');
+      return '<div class="src">' + esc(res.source) + '（' + res.items.length + '）</div>' +
+        (res.note ? '<p class="note">' + esc(res.note) + '</p>' : '') + cards;
     }).join('');
+    out.innerHTML = (total ? '' : '<div class="card empty">全部平台都冇結果。試英文片名，或改「中文＋英文」。</div>') + html;
   } catch (err) {
     out.innerHTML = '<div class="card err">' + esc(err.message || '搜尋失敗') + '</div>';
   } finally {
@@ -253,7 +327,7 @@ out.addEventListener('click', async (e) => {
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    ta.setSelectionRange(0, link.length); // iOS 需要
+    ta.setSelectionRange(0, link.length);
     try { document.execCommand('copy'); } catch {}
     ta.remove();
   }
@@ -262,7 +336,7 @@ out.addEventListener('click', async (e) => {
   setTimeout(() => { btn.textContent = was; }, 1400);
 });
 
-showKeyState();
+showState();
 </script>
 </body>
 </html>
