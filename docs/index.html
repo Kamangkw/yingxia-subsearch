@@ -39,6 +39,13 @@
   .src { font-size: 15px; font-weight: 650; margin: 18px 0 8px; }
   .src:first-child { margin-top: 4px; }
   .note { color: #7d90a5; font-size: 13px; margin: 0 0 10px; }
+  details.srcbox { margin-top: 6px; }
+  details.srcbox > summary { list-style: none; cursor: pointer; padding: 10px 2px;
+    font-size: 15px; font-weight: 650; display: flex; justify-content: space-between; }
+  details.srcbox > summary::-webkit-details-marker { display: none; }
+  details.srcbox > summary::after { content: '▾'; color: #7d90a5; }
+  details.srcbox:not([open]) > summary::after { content: '▸'; }
+  .spin { color: #7d90a5; font-weight: 400; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -289,24 +296,37 @@ $('f').onsubmit = async (e) => {
       wantEn: langValue.includes('EN'),
       variants: simple && simple !== q ? [q, simple] : [q],
     };
-    const settled = await Promise.allSettled([
-      searchSubDL(ctx), searchOpenSubtitles(ctx), searchXunlei(ctx), searchAssrt(ctx),
-    ]);
-    const names = ['SubDL', 'OpenSubtitles', '迅雷', '射手網'];
-    let total = 0;
-    const html = settled.map((r, i) => {
-      const res = r.status === 'fulfilled' ? r.value
-        : { source: names[i], items: [], note: '失敗：' + (r.reason.message || r.reason) };
+    const jobs = [
+      ['SubDL', searchSubDL(ctx)],
+      ['OpenSubtitles', searchOpenSubtitles(ctx)],
+      ['迅雷', searchXunlei(ctx)],
+      ['射手網', searchAssrt(ctx)],
+    ];
+    // 每個平台一個可摺疊區塊，邊個完成先出邊個，唔使等最慢嗰個。
+    out.innerHTML = jobs.map(([name], i) =>
+      '<details class="srcbox" open id="src' + i + '"><summary>' + esc(name) +
+      ' <span class="spin">搜尋中…</span></summary></details>').join('');
+    let total = 0, done = 0;
+    await Promise.all(jobs.map(async ([name, job], i) => {
+      let res;
+      try { res = await job; }
+      catch (err) { res = { source: name, items: [], note: '失敗：' + (err.message || err) }; }
       total += res.items.length;
+      done += 1;
       const cards = res.items.map((c) =>
         '<div class="card"><div class="t">' + esc(c.title) + '</div><div class="m">' +
         '<span class="tag' + (c.zh ? ' zh' : '') + '">' + esc(c.lang) + '</span></div>' +
         '<div class="acts"><button class="copy" data-link="' + esc(c.url) + '">複製連結</button>' +
         '<a href="' + esc(c.url) + '">下載</a></div></div>').join('');
-      return '<div class="src">' + esc(res.source) + '（' + res.items.length + '）</div>' +
+      const box = $('src' + i);
+      box.innerHTML = '<summary>' + esc(res.source) + '（' + res.items.length + '）</summary>' +
         (res.note ? '<p class="note">' + esc(res.note) + '</p>' : '') + cards;
-    }).join('');
-    out.innerHTML = (total ? '' : '<div class="card empty">全部平台都冇結果。試英文片名，或改「中文＋英文」。</div>') + html;
+      if (!res.items.length) box.removeAttribute('open');
+      if (done === jobs.length && !total) {
+        out.insertAdjacentHTML('afterbegin',
+          '<div class="card empty">全部平台都冇結果。試英文片名，或改「中文＋英文」。</div>');
+      }
+    }));
   } catch (err) {
     out.innerHTML = '<div class="card err">' + esc(err.message || '搜尋失敗') + '</div>';
   } finally {
