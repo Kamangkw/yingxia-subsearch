@@ -1,0 +1,32 @@
+name: Xcode-on-Linux arm64 test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/ios-linux-test.yml"
+
+jobs:
+  xcode-linux:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode toolchain smoke test on Linux arm64
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@cdab9a9dba1b7651d394ddbd1918b5661d36f173 # v1.1.0
+        with:
+          free-disk-space: "true"
+          prepare-swiftpm: "false"
+          command: |
+            set -eux
+            sw_vers || true
+            xcodebuild -version
+            xcodebuild -showsdks
+            swift --version
+            SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+            echo "iPhoneOS SDK: $SDK"
+            ls "$SDK" | head -20
+            printf 'import Foundation\nprint("hello ios from linux arm64")\n' > /tmp/hi.swift
+            xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 /tmp/hi.swift -o /tmp/hi || true
+            file /tmp/hi || true
